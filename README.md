@@ -124,6 +124,7 @@ Emit JSON instead of text:
 
 ```bash
 python3 ifta_mileage_doctor.py examples/trips.json --fuel examples/fuel.json --rates examples/rates.json --quarter 2026-Q3 --json
+python3 ifta_mileage_doctor.py examples/trips.json --fuel examples/fuel.json --rates examples/rates.json --quarter 2026-Q3 --format csv
 ```
 
 Show one state only (fleet MPG stays fleet-wide, since taxable
@@ -374,3 +375,14 @@ missing files, a missing `--rates` flag, and a bad `--state` value.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+
+### CSV output
+
+Use --format csv to generate a spreadsheet-compatible per-state return. Rows
+are sorted by state code, followed by a Total row. The columns are:
+state,miles,taxable_gallons,tax_paid_gallons,net_gallons,rate,tax_due.
+States with missing rates have blank rate and tax_due cells (and total
+tax due is blank when unknown). Text is still the default; the original
+--json flag retains its behavior. --format json is also supported.
+An invalid format fails with exit code 2.

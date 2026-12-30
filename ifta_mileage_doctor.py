@@ -51,6 +51,8 @@ Usage:
 """
 
 import argparse
+import csv
+import io
 import json
 import sys
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -308,6 +310,31 @@ def format_text(result):
     return "\n".join(lines) + "\n"
 
 
+
+def format_csv(result):
+    """Emit spreadsheet-compatible CSV with blank unknown rates and taxes."""
+    output = io.StringIO()
+    writer = csv.writer(output, lineterminator="\n")
+    writer.writerow(["state", "miles", "taxable_gallons", "tax_paid_gallons",
+                     "net_gallons", "rate", "tax_due"])
+    for state, entry in sorted(result["states"].items()):
+        writer.writerow([
+            state, gallons_str(entry["miles"]),
+            gallons_str(entry["taxable_gallons"]),
+            gallons_str(entry["tax_paid_gallons"]),
+            gallons_str(entry["net_gallons"]),
+            money_str(entry["rate"]) if entry["rate"] is not None else "",
+            money_str(entry["tax_due"]) if entry["tax_due"] is not None else "",
+        ])
+    writer.writerow(["Total", gallons_str(result["total_miles"]),
+                     gallons_str(result["total_taxable_gallons"]),
+                     gallons_str(result["total_gallons"]),
+                     gallons_str(result["total_net_gallons"]), "",
+                     (money_str(result["grand_total_tax"])
+                      if result["grand_total_tax"] is not None else "")])
+    return output.getvalue()
+
+
 def return_to_json(result):
     return {
         "quarter": result["quarter"],
@@ -367,6 +394,8 @@ def parse_args(argv):
                         help="Rates JSON file path (tax rate per gallon by state)")
     parser.add_argument("--quarter", default=None,
                         help="Quarter label for the return, for example 2026-Q3")
+    parser.add_argument("--format", choices=("text", "json", "csv"), default="text",
+                        help="Output format: text (default), json, or csv")
     parser.add_argument("--json", action="store_true", help="Emit JSON instead of text")
     parser.add_argument("--check", action="store_true",
                         help="Exit 1 on a missing rate for a state with miles, "
@@ -374,6 +403,8 @@ def parse_args(argv):
     parser.add_argument("--state", default=None,
                         help="Only show this state in the report (two-letter code)")
     args = parser.parse_args(argv)
+    if args.json and args.format != "text":
+        parser.error("--json cannot be combined with --format; use --format json")
     if args.state is not None:
         try:
             args.state = parse_state(args.state, "--state")
@@ -426,17 +457,19 @@ def main(argv=None):
                                         and entry["miles"] > 0 else [])
             display["unaccounted_fuel_states"] = (
                 [args.state] if entry["miles"] <= 0 and entry["tax_paid_gallons"] > 0 else [])
-    if args.json:
+    if args.json or args.format == "json":
         print(json.dumps(return_to_json(display), indent=2))
+    elif args.format == "csv":
+        print(format_csv(display), end="")
     else:
         print(format_text(display), end="")
     if args.check:
         reasons = check_reasons(result)
         if reasons:
-            if not args.json:
+            if not args.json and args.format == "text":
                 print("CHECK FAILED: " + "; ".join(reasons))
             return 1
-        if not args.json:
+        if not args.json and args.format == "text":
             print("CHECK PASSED: all states with miles have rates, "
                   "no fuel in states with no miles")
     return 0

@@ -1,5 +1,7 @@
 """Tests for ifta_mileage_doctor. Runnable with unittest or pytest."""
 
+import csv
+import io
 import json
 import subprocess
 import sys
@@ -244,6 +246,40 @@ class TestCli(unittest.TestCase):
         self.assertEqual(data["grand_total_tax"], "-0.55")
         self.assertEqual(data["states"]["TX"]["tax_due"], "4.00")
         self.assertEqual(data["states"]["AZ"]["net_gallons"], "-15.00")
+
+    def test_csv_output_header_sorted_rows_and_total(self):
+        result = self.run_cli(*self.base_args(), "--format", "csv")
+        self.assertEqual(result.returncode, 0)
+        rows = list(csv.DictReader(io.StringIO(result.stdout)))
+        self.assertEqual(list(rows[0]), ["state", "miles", "taxable_gallons",
+                         "tax_paid_gallons", "net_gallons", "rate", "tax_due"])
+        self.assertEqual([x["state"] for x in rows], ["AZ", "NM", "OK", "TX", "Total"])
+        self.assertEqual(rows[-1]["miles"], "4800.00")
+        self.assertEqual(rows[-1]["rate"], "")
+        self.assertEqual(rows[-1]["tax_due"], "-0.55")
+
+    def test_csv_missing_rate_prints_blanks(self):
+        result = self.run_cli("examples/trips.json", "--fuel", "examples/fuel.json",
+                              "--rates", "examples/rates-missing.json", "--format", "csv")
+        self.assertEqual(result.returncode, 0)
+        rows = list(csv.DictReader(io.StringIO(result.stdout)))
+        az = next(row for row in rows if row["state"] == "AZ")
+        self.assertEqual((az["rate"], az["tax_due"]), ("", ""))
+        self.assertEqual(rows[-1]["tax_due"], "")
+
+    def test_format_text_json_compatibility(self):
+        old = self.run_cli(*self.base_args())
+        new = self.run_cli(*self.base_args(), "--format", "text")
+        self.assertEqual((old.returncode, old.stdout), (new.returncode, new.stdout))
+        old_json = self.run_cli(*self.base_args(), "--json")
+        new_json = self.run_cli(*self.base_args(), "--format", "json")
+        self.assertEqual((old_json.returncode, old_json.stdout),
+                         (new_json.returncode, new_json.stdout))
+
+    def test_invalid_format_exits_two_and_message(self):
+        result = self.run_cli(*self.base_args(), "--format", "xml")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("invalid choice", result.stderr)
 
     def test_check_passes_on_clean_sample(self):
         result = self.run_cli(*self.base_args(), "--check")
